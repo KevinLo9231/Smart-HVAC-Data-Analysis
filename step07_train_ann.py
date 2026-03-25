@@ -5,7 +5,8 @@ import joblib  # 用來儲存模型與縮放器
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.neural_network import MLPRegressor
-from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error
+# 🌟 新增：匯入 mean_absolute_percentage_error 用來算準確度
+from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error, mean_absolute_percentage_error
 from sklearn.inspection import permutation_importance
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -95,13 +96,16 @@ model.fit(X_train_scaled, y_train)
 # ==========================================
 y_pred = model.predict(X_test_scaled)
 rmse = np.sqrt(mean_squared_error(y_test, y_pred))
-mae = mean_absolute_error(y_test, y_pred)
 r2 = r2_score(y_test, y_pred)
 
-print("\n📊 ANN 考試成績單：")
-print(f"  ▶ RMSE (均方根誤差): {rmse:.2f} kW")
-print(f"  ▶ MAE  (平均絕對誤差): {mae:.2f} kW")
-print(f"  ▶ R-squared (R2 分數): {r2:.4f} (滿分 1.0)")
+# 計算 MAPE 並轉換為準確度百分比
+mape = mean_absolute_percentage_error(y_test, y_pred)
+accuracy = (1 - mape) * 100 
+
+print("\n📊 ANN 模型 考試成績單：")
+print(f"  ▶ RMSE (誤差距離): {rmse:.2f} kW")
+print(f"  ▶ R2 (解釋變異): {r2:.4f}")
+print(f"  ▶ 預測準確度 (Accuracy): {accuracy:.2f} % (由 MAPE 換算)\n")
 
 # 儲存模型與縮放器 (未來最佳化演算法兩個都需要讀取！)
 joblib.dump(model, OUT_MODEL)

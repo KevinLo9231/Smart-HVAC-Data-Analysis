@@ -2,8 +2,10 @@ import os
 import pandas as pd
 import numpy as np
 import xgboost as xgb
+from sklearn.ensemble import RandomForestRegressor
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error
+from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_percentage_error
+from sklearn.tree import plot_tree
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import shap
@@ -31,10 +33,16 @@ IN_CSV = "debug_05_model_ready_data.csv"
 OUT_DIR = "results_xgboost"
 os.makedirs(OUT_DIR, exist_ok=True)
 
-# 定義產出檔案的路徑
+# 定義產出檔案的路徑 (修改：一次定義三張瀑布圖的路徑)
 OUT_MODEL = os.path.join(OUT_DIR, "xgb_chiller_model.json")
 OUT_SHAP = os.path.join(OUT_DIR, "shap_summary_plot.png")
+OUT_SHAP_WATERFALL_0 = os.path.join(OUT_DIR, "shap_waterfall_0.png")
+OUT_SHAP_WATERFALL_1 = os.path.join(OUT_DIR, "shap_waterfall_1.png")
+OUT_SHAP_WATERFALL_LAST = os.path.join(OUT_DIR, "shap_waterfall_last.png")
+
 OUT_TREE = os.path.join(OUT_DIR, "xgb_decision_tree.png")
+OUT_SHAP_RF = os.path.join(OUT_DIR, "shap_summary_plot_RF.png")
+OUT_TREE_RF = os.path.join(OUT_DIR, "rf_decision_tree.png")
 
 print(f"📁 產出資料將統一儲存於資料夾：[{OUT_DIR}/]")
 print("讀取黃金數據集...")
@@ -69,7 +77,7 @@ print(f"訓練集筆數: {len(X_train)}")
 print(f"測試集筆數: {len(X_test)}\n")
 
 # ==========================================
-# 3. 訓練 XGBoost 模型
+# 3. 訓練 XGBoost 模型 與 隨機森林模型
 # ==========================================
 print("🧠 正在訓練 XGBoost 模型...")
 model = xgb.XGBRegressor(
@@ -82,18 +90,34 @@ model = xgb.XGBRegressor(
 )
 model.fit(X_train, y_train)
 
+print("🌲 正在訓練 隨機森林 (Random Forest) 模型...")
+rf_model = RandomForestRegressor(
+    n_estimators=100, 
+    max_depth=10, 
+    random_state=42, 
+    n_jobs=-1
+)
+rf_model.fit(X_train, y_train)
+
 # ==========================================
 # 4. 模型驗證與考試成績
 # ==========================================
-y_pred = model.predict(X_test)
-rmse = np.sqrt(mean_squared_error(y_test, y_pred))
-mae = mean_absolute_error(y_test, y_pred)
-r2 = r2_score(y_test, y_pred)
+def print_metrics(model_name, y_true, y_pred):
+    rmse = np.sqrt(mean_squared_error(y_true, y_pred))
+    r2 = r2_score(y_true, y_pred)
+   
+    mape = mean_absolute_percentage_error(y_true, y_pred)
+    accuracy = (1 - mape) * 100 
 
-print("📊 XGBoost 考試成績單：")
-print(f"  ▶ RMSE (均方根誤差): {rmse:.2f} kW")
-print(f"  ▶ MAE  (平均絕對誤差): {mae:.2f} kW")
-print(f"  ▶ R-squared (R2 分數): {r2:.4f} (滿分 1.0)")
+    print(f"📊 {model_name} 考試成績單：")
+    print(f"  ▶ RMSE (誤差距離): {rmse:.2f} kW")
+    print(f"  ▶ R2 (解釋變異): {r2:.4f}")
+    print(f"  ▶ 預測準確度 (Accuracy): {accuracy:.2f} % (由 MAPE 換算)\n")
+
+y_pred_xgb = model.predict(X_test)
+y_pred_rf = rf_model.predict(X_test)
+print_metrics("XGBoost 模型", y_test, y_pred_xgb)
+print_metrics("隨機森林 模型", y_test, y_pred_rf)
 
 # 儲存模型至專屬資料夾
 model.save_model(OUT_MODEL)
@@ -103,20 +127,65 @@ print(f"\n✅ 模型已儲存為：{OUT_MODEL}")
 # 5. 生成 SHAP 學術級特徵分析圖
 # ==========================================
 print("\n🎨 正在計算 SHAP 值並繪製圖表 (這可能需要幾十秒)...")
-explainer = shap.TreeExplainer(model)
 X_sample = X_test.sample(n=1000, random_state=42)
-shap_values = explainer.shap_values(X_sample)
+explainer = shap.Explainer(model, X_sample)
+shap_values = explainer(X_sample)
 
+# --- 畫整體紅藍點圖 ---
 plt.figure(figsize=(10, 8))
 shap.summary_plot(shap_values, X_sample, show=False)
 plt.savefig(OUT_SHAP, dpi=300, bbox_inches='tight')
+plt.close() # 記得關掉畫布
 print(f"✅ SHAP 分析圖已儲存為：{OUT_SHAP}")
+
+# --- 畫瀑布圖：第 1 筆 (順便印出當下時間) ---
+print("\n🔍 正在解析的第 1 筆資料內容 (索引 0)：")
+print(X_sample.iloc[0]) # 讓終端機告訴你這是幾月幾點的資料
+plt.figure(figsize=(10, 8))
+shap.plots.waterfall(shap_values[0], show=False)
+plt.savefig(OUT_SHAP_WATERFALL_0, dpi=300, bbox_inches='tight')
+plt.close()
+
+# --- 畫瀑布圖：第 2 筆 ---
+plt.figure(figsize=(10, 8))
+shap.plots.waterfall(shap_values[1], show=False)
+plt.savefig(OUT_SHAP_WATERFALL_1, dpi=300, bbox_inches='tight')
+plt.close()
+
+# --- 畫瀑布圖：最後 1 筆 ---
+plt.figure(figsize=(10, 8))
+shap.plots.waterfall(shap_values[-1], show=False)
+plt.savefig(OUT_SHAP_WATERFALL_LAST, dpi=300, bbox_inches='tight')
+plt.close()
+
+print("✅ 已成功產出三張不同時間點的瀑布圖！")
 
 # ==========================================
 # 6. 生成 XGBoost 決策樹結構圖
 # ==========================================
 print("\n🌳 正在繪製並儲存決策樹結構圖...")
 fig, ax = plt.subplots(figsize=(30, 15))
-xgb.plot_tree(model, num_trees=0, ax=ax)
+# 修改：把 num_trees 換成 tree_idx，消除黃色警告
+xgb.plot_tree(model, tree_idx=0, ax=ax)
 plt.savefig(OUT_TREE, dpi=300, bbox_inches='tight')
 print(f"✅ 決策樹已成功儲存為：{OUT_TREE}")
+
+# ==========================================
+# 7. (補充) 生成隨機森林的 SHAP 與 決策樹
+# ==========================================
+print("\n🌲 [補充] 正在處理隨機森林的圖表...")
+
+explainer_rf = shap.Explainer(rf_model, X_sample)
+shap_values_rf = explainer_rf(X_sample)
+
+plt.figure(figsize=(10, 8))
+shap.summary_plot(shap_values_rf.values, X_sample, show=False)
+plt.savefig(OUT_SHAP_RF, dpi=300, bbox_inches='tight')
+plt.close()
+print(f"✅ 隨機森林 SHAP 圖已儲存為：{OUT_SHAP_RF}")
+
+plt.figure(figsize=(30, 15))
+plot_tree(rf_model.estimators_[0], feature_names=features, filled=True, max_depth=3)
+plt.savefig(OUT_TREE_RF, dpi=300, bbox_inches='tight')
+plt.close()
+print(f"✅ 隨機森林決策樹已儲存為：{OUT_TREE_RF}")
